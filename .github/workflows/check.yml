@@ -2,7 +2,7 @@ name: Calendly 预约监控
 
 on:
   schedule:
-    - cron: "*/10 * * * *"   # 每 10 分钟一次（GitHub 高峰期可能会晚几分钟）
+    - cron: "*/10 * * * *"   # GitHub 经常延迟或跳过，所以每次启动会连续查 6 轮
   workflow_dispatch:
     inputs:
       test:
@@ -14,29 +14,36 @@ permissions:
   contents: write
 
 concurrency:
-  group: calendly-monitor
+  # 自动运行排队进行；手动运行单独一组，不用等
+  group: calendly-monitor-${{ github.event_name }}
   cancel-in-progress: false
 
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}   # 排队后也读取最新的 state.json，避免重复提醒
 
       - name: 检查预约时间
-        run: python3 check.py
+        run: python3 -u check.py
         env:
           BARK_KEY: ${{ secrets.BARK_KEY }}
           PROFILE: ${{ secrets.PROFILE }}
           TEST_NOTIFY: ${{ inputs.test }}
+          ROUNDS: ${{ github.event_name == 'schedule' && '6' || '1' }}   # 手动运行只查 1 轮
+          INTERVAL: "600"   # 每轮间隔 10 分钟
 
       - name: 保存状态（避免重复提醒）
+        if: ${{ !cancelled() && github.event_name == 'schedule' }}
         run: |
           if [ -n "$(git status --porcelain state.json)" ]; then
             git config user.name "github-actions[bot]"
             git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
             git add state.json
             git commit -m "更新预约状态"
+            git pull --rebase
             git push
           fi

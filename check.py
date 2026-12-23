@@ -6,6 +6,8 @@
   PROFILE      Calendly 用户名（在 GitHub Secrets 里设置）
   TIMEZONE     通知里显示的时区，默认 Europe/Paris
   MONTHS       往后检查几个月，默认 3
+  ROUNDS       每次启动检查几轮，默认 1
+  INTERVAL     两轮之间隔多少秒，默认 600
   TEST_NOTIFY  设为 true 时只发一条测试通知
 """
 
@@ -24,6 +26,8 @@ PROFILE = os.environ.get("PROFILE", "").strip()
 TIMEZONE = os.environ.get("TIMEZONE") or "Europe/Paris"
 MONTHS = int(os.environ.get("MONTHS") or 3)
 BARK_KEY = os.environ.get("BARK_KEY", "").strip()
+ROUNDS = int(os.environ.get("ROUNDS") or 1)
+INTERVAL = int(os.environ.get("INTERVAL") or 600)
 STATE_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "state.json")
 
 BASE = "https://calendly.com/api/booking"
@@ -218,9 +222,22 @@ def main():
         print("状态已更新。")
 
 
+def run_rounds():
+    """连续检查多轮。某一轮出错不影响后面的；返回最后一轮是否成功。"""
+    ok = True
+    for i in range(1, ROUNDS + 1):
+        if i > 1:
+            time.sleep(INTERVAL)
+        print(f"第 {i}/{ROUNDS} 轮（{datetime.now():%H:%M} UTC）")
+        try:
+            main()
+            ok = True
+        except Exception as e:
+            print(f"运行出错：{describe_error(e)}")
+            ok = False
+    return ok
+
+
 if __name__ == "__main__":
-    try:
-        main()
-    except Exception as e:  # 让 GitHub Actions 标记失败，GitHub 会发邮件提醒
-        print(f"运行出错：{describe_error(e)}")
-        sys.exit(1)
+    # 最后一轮仍然失败才让 GitHub Actions 标记失败
+    sys.exit(0 if run_rounds() else 1)
