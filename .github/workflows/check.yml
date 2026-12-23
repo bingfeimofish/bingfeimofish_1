@@ -1,0 +1,42 @@
+name: Calendly 预约监控
+
+on:
+  schedule:
+    - cron: "*/10 * * * *"   # 每 10 分钟一次（GitHub 高峰期可能会晚几分钟）
+  workflow_dispatch:
+    inputs:
+      test:
+        description: "只发一条测试通知"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: calendly-monitor
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 检查预约时间
+        run: python3 check.py
+        env:
+          BARK_KEY: ${{ secrets.BARK_KEY }}
+          PROFILE: ${{ secrets.PROFILE }}
+          TEST_NOTIFY: ${{ inputs.test }}
+
+      - name: 保存状态（避免重复提醒）
+        run: |
+          if [ -n "$(git status --porcelain state.json)" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
+            git add state.json
+            git commit -m "更新预约状态"
+            git push
+          fi
